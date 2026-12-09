@@ -178,6 +178,8 @@ namespace VPXCompanion
             if (!NativeMethods.IsWindow(window)) return "The game window closed before it could be stretched.";
             if (NativeMethods.IsIconic(window) || NativeMethods.IsZoomed(window))
                 NativeMethods.ShowWindow(window, NativeMethods.SW_RESTORE);
+            else if (!HasFrame(window) && WindowRect(window) == target)
+                return null;   // already in place: touching it anyway makes the game redraw and can leave text oversized
 
             int style = NativeMethods.GetWindowLong(window, NativeMethods.GWL_STYLE);
             int wanted = style & ~NativeMethods.FrameBits;

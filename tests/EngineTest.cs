@@ -258,10 +258,21 @@ namespace VPXCompanion.Tests
             other.Close();
         }
 
+        // Counts how often Windows moves, resizes or re-frames the window.
+        sealed class CountingForm : Form
+        {
+            public int Moves;
+            protected override void WndProc(ref Message m)
+            {
+                if (m.Msg == 0x0047 /* WM_WINDOWPOSCHANGED */) Moves++;
+                base.WndProc(ref m);
+            }
+        }
+
         static void TestWindow()
         {
             Rectangle main = Screen.PrimaryScreen.Bounds;
-            var form = new Form
+            var form = new CountingForm
             {
                 Text = "VPX Companion test window",
                 StartPosition = FormStartPosition.Manual,
@@ -282,6 +293,10 @@ namespace VPXCompanion.Tests
             Check("stretch reports success", error == null, error ?? "");
             Check("title bar removed", !SpanEngine.HasFrame(h));
             Check("covers the target exactly", SpanEngine.WindowRect(h) == target, SpanEngine.WindowRect(h).ToString());
+            int moves = form.Moves;
+            error = SpanEngine.Stretch(h, target);
+            Application.DoEvents();
+            Check("already in place: left untouched", error == null && form.Moves == moves, (form.Moves - moves) + " window changes");
 
             error = SpanEngine.Restore(h, main);
             Application.DoEvents();
