@@ -9,7 +9,7 @@ using System.IO;
 using System.Linq;
 using System.Windows.Forms;
 
-namespace GameSpan.Tests
+namespace VPXCompanion.Tests
 {
     internal static class EngineTest
     {
@@ -119,7 +119,7 @@ namespace GameSpan.Tests
 
         static void SettingsRoundTrip()
         {
-            string path = Path.Combine(Path.GetTempPath(), "GameSpanTest", "settings.json");
+            string path = Path.Combine(Path.GetTempPath(), "VPXCompanionTest", "settings.json");
             if (File.Exists(path)) File.Delete(path);
             Settings fresh = Settings.Load(path);
             Check("defaults target WoW: Forever", fresh.ProcessName == "Wow" && fresh.PathContains == "_forever_" && fresh.AutoStretch);
@@ -139,7 +139,7 @@ namespace GameSpan.Tests
             Rectangle main = Screen.PrimaryScreen.Bounds;
             var form = new Form
             {
-                Text = "GameSpan test window",
+                Text = "VPX Companion test window",
                 StartPosition = FormStartPosition.Manual,
                 Bounds = R(main.X + 100, main.Y + 100, 640, 400),
             };
@@ -148,7 +148,7 @@ namespace GameSpan.Tests
             IntPtr h = form.Handle;
 
             string self = Process.GetCurrentProcess().ProcessName;
-            Check("finds its own window by program and folder", SpanEngine.FindGameWindows(self + ".exe", "gamespantest").Contains(h));
+            Check("finds its own window by program and folder", SpanEngine.FindGameWindows(self + ".exe", "vpxcompaniontest").Contains(h));
             Check("folder filter excludes other installs", !SpanEngine.FindGameWindows(self, "_forever_").Contains(h));
             Check("starts with a title bar", SpanEngine.HasFrame(h));
 

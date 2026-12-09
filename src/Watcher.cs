@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace GameSpan
+namespace VPXCompanion
 {
     // Decides when each game window should be stretched. Kept free of Windows calls
     // (they are passed in) so the rules can be tested with fake windows and times.

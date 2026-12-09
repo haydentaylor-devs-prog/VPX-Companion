@@ -5,7 +5,7 @@ setlocal
 cd /d "%~dp0.."
 set CSC=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe
 set REFS=/r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Core.dll
-set OUT=%TEMP%\GameSpanTest.exe
-"%CSC%" /nologo /target:exe /platform:anycpu /win32manifest:app.manifest /resource:app.ico,GameSpan.app.ico /main:GameSpan.Tests.EngineTest %REFS% /out:"%OUT%" src\*.cs tests\EngineTest.cs
+set OUT=%TEMP%\VPXCompanionTest.exe
+"%CSC%" /nologo /target:exe /platform:anycpu /win32manifest:app.manifest /resource:app.ico,VPXCompanion.app.ico /main:VPXCompanion.Tests.EngineTest %REFS% /out:"%OUT%" src\*.cs tests\EngineTest.cs
 if errorlevel 1 exit /b 1
 "%OUT%" %*

@@ -5,7 +5,7 @@ using System.Drawing;
 using System.Linq;
 using System.Text;
 
-namespace GameSpan
+namespace VPXCompanion
 {
     // Everything that touches the game window. It only changes the window's border,
     // size and position, the same as dragging it by hand: no game memory, files or input.
@@ -125,7 +125,7 @@ namespace GameSpan
                 NativeMethods.SWP_FRAMECHANGED | NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW);
 
             if (HasFrame(window))
-                return "Windows blocked the change. If the game runs as administrator, run GameSpan as administrator too.";
+                return "Windows blocked the change. If the game runs as administrator, run VPX Companion as administrator too.";
             Rectangle now = WindowRect(window);
             if (now != target)
                 return string.Format("The game window ended up {0} x {1} instead of {2} x {3}. In the game, set Options > Graphics > Display Mode to Windowed.",
@@ -143,7 +143,7 @@ namespace GameSpan
             NativeMethods.SetWindowPos(window, IntPtr.Zero, monitor.X + (monitor.Width - w) / 2, monitor.Y + (monitor.Height - h) / 2, w, h,
                 NativeMethods.SWP_FRAMECHANGED | NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW);
             return HasFrame(window) ? null
-                : "Windows blocked the change. If the game runs as administrator, run GameSpan as administrator too.";
+                : "Windows blocked the change. If the game runs as administrator, run VPX Companion as administrator too.";
         }
     }
 }

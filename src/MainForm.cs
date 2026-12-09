@@ -9,12 +9,12 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-namespace GameSpan
+namespace VPXCompanion
 {
     public class MainForm : Form
     {
         const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        const string RunValue = "GameSpan";
+        const string RunValue = "VPX Companion";
 
         readonly string settingsPath;
         readonly Settings settings;
@@ -50,7 +50,7 @@ namespace GameSpan
 
             using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) dpiScale = g.DpiX / 96f;
 
-            Text = "GameSpan " + Program.Version;
+            Text = "VPX Companion " + Program.Version;
             Font = new Font("Segoe UI", 9f);
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
@@ -72,7 +72,7 @@ namespace GameSpan
             timer.Tick += async delegate { await Tick(); };
             timer.Start();
             SetStatus("Waiting for the game to open.", false);
-            Log.Write("GameSpan " + Program.Version + " started" + (startHidden ? " in the tray" : ""));
+            Log.Write("VPX Companion " + Program.Version + " started" + (startHidden ? " in the tray" : ""));
 
             if (showSignal != null)
             {
@@ -174,7 +174,7 @@ namespace GameSpan
             menu.Items.Add("Exit", null, delegate { ExitApp(); });
 
             tray.Icon = LoadIcon(SystemInformation.SmallIconSize);
-            tray.Text = "GameSpan";
+            tray.Text = "VPX Companion";
             tray.ContextMenuStrip = menu;
             tray.DoubleClick += delegate { ShowFromTray(); };
             tray.Visible = true;
@@ -182,7 +182,7 @@ namespace GameSpan
 
         static Icon LoadIcon(Size size)
         {
-            using (Stream s = typeof(MainForm).Assembly.GetManifestResourceStream("GameSpan.app.ico"))
+            using (Stream s = typeof(MainForm).Assembly.GetManifestResourceStream("VPXCompanion.app.ico"))
             {
                 if (s == null) return SystemIcons.Application;
                 return size.IsEmpty ? new Icon(s) : new Icon(s, size);
@@ -308,7 +308,7 @@ namespace GameSpan
                     {
                         watcher.LeaveAlone(h, DateTime.UtcNow);
                         SetStatus(error, true);
-                        if (!Visible) tray.ShowBalloonTip(5000, "GameSpan", error, ToolTipIcon.Warning);
+                        if (!Visible) tray.ShowBalloonTip(5000, "VPX Companion", error, ToolTipIcon.Warning);
                     }
                 }
             }
@@ -400,7 +400,7 @@ namespace GameSpan
                 if (!hideHintShown)
                 {
                     hideHintShown = true;
-                    tray.ShowBalloonTip(3000, "GameSpan", "Still running here, and still stretching the game when it opens. Right-click the icon to exit.", ToolTipIcon.Info);
+                    tray.ShowBalloonTip(3000, "VPX Companion", "Still running here, and still stretching the game when it opens. Right-click the icon to exit.", ToolTipIcon.Info);
                 }
             }
             base.OnFormClosing(e);

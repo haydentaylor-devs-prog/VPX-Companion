@@ -3,19 +3,19 @@ using System.Reflection;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("GameSpan")]
+[assembly: AssemblyTitle("VPX Companion")]
 [assembly: AssemblyDescription("Stretches the game window across two monitors.")]
-[assembly: AssemblyProduct("GameSpan")]
+[assembly: AssemblyProduct("VPX Companion")]
 [assembly: AssemblyVersion("0.1.0.0")]
 [assembly: AssemblyFileVersion("0.1.0.0")]
 
-namespace GameSpan
+namespace VPXCompanion
 {
     internal static class Program
     {
-        public const string HomePage = "https://github.com/haydentaylor-devs-prog/GameSpan";
-        const string InstanceName = "GameSpan.SingleInstance";
-        const string ShowSignalName = "GameSpan.ShowWindow";
+        public const string HomePage = "https://github.com/haydentaylor-devs-prog/VPX-Companion";
+        const string InstanceName = "VPXCompanion.SingleInstance";
+        const string ShowSignalName = "VPXCompanion.ShowWindow";
 
         public static string Version
         {

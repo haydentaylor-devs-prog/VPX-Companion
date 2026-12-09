@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Web.Script.Serialization;
 
-namespace GameSpan
+namespace VPXCompanion
 {
-    // Saved in %APPDATA%\GameSpan\settings.json.
+    // Saved in %APPDATA%\VPX Companion\settings.json.
     public class Settings
     {
         public bool AutoStretch = true;
@@ -17,7 +17,7 @@ namespace GameSpan
 
         public static string Folder
         {
-            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "GameSpan"); }
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VPX Companion"); }
         }
 
         public static string DefaultPath { get { return Path.Combine(Folder, "settings.json"); } }

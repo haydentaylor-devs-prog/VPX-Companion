@@ -5,7 +5,7 @@ using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Windows.Forms;
 
-namespace GameSpan
+namespace VPXCompanion
 {
     // A picture of the monitors as Windows arranges them. Click one to include or
     // exclude it; the dashed outline is where the game window will go.
