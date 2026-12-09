@@ -56,5 +56,18 @@ namespace VPXCompanion
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         public static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder name, ref int size);
+
+        [DllImport("user32.dll")]
+        public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out int processId);
+
+        // The same connection list netstat and Resource Monitor show.
+        public const int AF_INET = 2;
+        public const int AF_INET6 = 23;
+        public const int TCP_TABLE_OWNER_PID_CONNECTIONS = 4;
+        public const int MIB_TCP_STATE_ESTAB = 5;
+        public const uint ERROR_INSUFFICIENT_BUFFER = 122;
+
+        [DllImport("iphlpapi.dll", SetLastError = true)]
+        public static extern uint GetExtendedTcpTable(IntPtr table, ref int size, bool order, int addressFamily, int tableClass, uint reserved);
     }
 }

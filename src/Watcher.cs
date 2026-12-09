@@ -76,6 +76,16 @@ namespace VPXCompanion
             t.StretchedAt = now;
         }
 
+        // Where the window should go changed (entered the world, or back at character select):
+        // move it on the next check, without waiting out Settle again.
+        public void Retarget(IntPtr h, DateTime now)
+        {
+            Tracked t = Get(h, now);
+            t.Done = false;
+            t.Retries = 0;
+            t.Seen = now - Settle;
+        }
+
         // Failed, or the user put it back to normal: no more automatic stretching for this window.
         public void LeaveAlone(IntPtr h, DateTime now)
         {

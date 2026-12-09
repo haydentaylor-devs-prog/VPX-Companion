@@ -7,6 +7,8 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Sockets;
 using System.Windows.Forms;
 
 namespace VPXCompanion.Tests
@@ -30,6 +32,9 @@ namespace VPXCompanion.Tests
             Monitors();
             Console.WriteLine("Watcher");
             WatcherRules();
+            Console.WriteLine("In the world or at character select");
+            WorldRules();
+            Connections();
             Console.WriteLine("Settings");
             SettingsRoundTrip();
             Console.WriteLine("Test window");
@@ -117,6 +122,57 @@ namespace VPXCompanion.Tests
                 && off.Due(new[] { a }, hasFrame, isOnTarget, t0.AddMinutes(5)).Count == 0);
         }
 
+        static void WorldRules()
+        {
+            var s = new WorldState();
+            DateTime t0 = new DateTime(2026, 1, 1, 12, 0, 0);
+            Check("starts at character select", !s.Update(false, t0));
+            Check("second connection = in the world at once", s.Update(true, t0.AddSeconds(30)));
+            Check("a short gap (server change) keeps it in the world", s.Update(false, t0.AddSeconds(31)) && s.Update(false, t0.AddSeconds(40)));
+            Check("connection back: still in the world", s.Update(true, t0.AddSeconds(41)));
+            s.Update(false, t0.AddSeconds(50));
+            Check("15 s without it = back at character select", !s.Update(false, t0.AddSeconds(65)));
+
+            var w = new Watcher();
+            IntPtr a = new IntPtr(202);
+            Func<IntPtr, bool> noFrame = h => false, framed = h => true, onTarget = h => true;
+            w.Due(new[] { a }, framed, onTarget, t0);
+            w.MarkStretched(a, t0.AddSeconds(4));
+            Check("placed window isn't due", w.Due(new[] { a }, noFrame, onTarget, t0.AddSeconds(60)).Count == 0);
+            w.Retarget(a, t0.AddSeconds(61));
+            Check("retarget moves it on the next check, no wait", w.Due(new[] { a }, noFrame, onTarget, t0.AddSeconds(61)).Contains(a));
+            w.LeaveAlone(a, t0.AddSeconds(62));
+            w.Retarget(a, t0.AddSeconds(63));
+            Check("retarget doesn't override Put Window Back", w.Due(new[] { a }, noFrame, onTarget, t0.AddSeconds(63)).Count == 0);
+        }
+
+        // Real loopback connections owned by this test, counted the way the game's are.
+        static void Connections()
+        {
+            int me = Process.GetCurrentProcess().Id;
+            foreach (IPAddress loopback in new[] { IPAddress.Loopback, IPAddress.IPv6Loopback })
+            {
+                var listener = new TcpListener(loopback, 0);
+                listener.Start();
+                int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+                int before = SpanEngine.CountConnections(me, port);
+                var clients = new List<TcpClient>();
+                for (int i = 0; i < 2; i++)
+                {
+                    var c = new TcpClient(loopback.AddressFamily);
+                    c.Connect(loopback, port);
+                    clients.Add(c);
+                    listener.AcceptTcpClient();
+                }
+                int after = SpanEngine.CountConnections(me, port);
+                string kind = loopback.AddressFamily == AddressFamily.InterNetworkV6 ? "IPv6" : "IPv4";
+                Check(kind + ": counts this program's 2 connections to a port", before == 0 && after == 2, before + " then " + after);
+                Check(kind + ": other programs' connections aren't counted", SpanEngine.CountConnections(me + 999999, port) == 0);
+                foreach (TcpClient c in clients) c.Close();
+                listener.Stop();
+            }
+        }
+
         static void SettingsRoundTrip()
         {
             string path = Path.Combine(Path.GetTempPath(), "VPXCompanionTest", "settings.json");
@@ -177,6 +233,8 @@ namespace VPXCompanion.Tests
             foreach (IntPtr h in windows)
             {
                 Console.WriteLine("  window " + h + ": was " + SpanEngine.WindowRect(h) + (SpanEngine.HasFrame(h) ? " with title bar" : " borderless"));
+                int world = SpanEngine.CountConnections(SpanEngine.ProcessIdOf(h), 3724);
+                Console.WriteLine("  game-server connections: " + world + (world >= 2 ? " (in the world)" : " (login or character select)"));
                 string error = SpanEngine.Stretch(h, target);
                 Check("game window stretched to " + target, error == null, error ?? "");
             }

@@ -25,6 +25,7 @@ namespace VPXCompanion
         readonly Button stretchButton = new Button();
         readonly Button restoreButton = new Button();
         readonly CheckBox autoBox = new CheckBox();
+        readonly CheckBox selectBox = new CheckBox();
         readonly CheckBox startupBox = new CheckBox();
         readonly TextBox processBox = new TextBox();
         readonly TextBox pathBox = new TextBox();
@@ -41,6 +42,14 @@ namespace VPXCompanion
         bool busy;
         bool hideHintShown;
         bool gameOpen;
+        readonly Dictionary<IntPtr, WorldState> worldStates = new Dictionary<IntPtr, WorldState>();
+        readonly Dictionary<IntPtr, Placement> applied = new Dictionary<IntPtr, Placement>();
+
+        sealed class Placement
+        {
+            public bool World;
+            public Rectangle Rect;
+        }
 
         public MainForm(string settingsPath, bool startHidden, EventWaitHandle showSignal)
         {
@@ -54,7 +63,7 @@ namespace VPXCompanion
             Font = new Font("Segoe UI", 9f);
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
-            ClientSize = Scaled(600, 470);
+            ClientSize = Scaled(600, 496);
             StartPosition = FormStartPosition.CenterScreen;
             Icon = LoadIcon(Size.Empty);
 
@@ -124,13 +133,24 @@ namespace VPXCompanion
                 settings.Save(settingsPath);
             };
 
+            selectBox.Text = "Keep login and character select on the left monitor; stretch when entering the world";
+            selectBox.AutoSize = true;
+            selectBox.Location = new Point(Px(12), Px(346));
+            selectBox.Checked = settings.CharacterSelectOnOneMonitor;
+            selectBox.CheckedChanged += delegate
+            {
+                settings.CharacterSelectOnOneMonitor = selectBox.Checked;
+                settings.Save(settingsPath);
+            };
+            tips.SetToolTip(selectBox, "Uses how many game-server connections WoW has open (one at character select, two in the world). Nothing inside the game is read.");
+
             startupBox.Text = "Start with Windows (in the notification area)";
             startupBox.AutoSize = true;
-            startupBox.Location = new Point(Px(12), Px(346));
+            startupBox.Location = new Point(Px(12), Px(372));
             startupBox.Checked = IsStartupEnabled();
             startupBox.CheckedChanged += delegate { SetStartup(startupBox.Checked); };
 
-            var gameRow = new FlowLayoutPanel { Location = new Point(Px(9), Px(376)), Size = Scaled(580, 30), WrapContents = false };
+            var gameRow = new FlowLayoutPanel { Location = new Point(Px(9), Px(402)), Size = Scaled(580, 30), WrapContents = false };
             var nameLabel = new Label { Text = "Game program:", AutoSize = true, Margin = new Padding(3, Px(6), 3, 0) };
             processBox.Width = Px(80);
             processBox.Text = settings.ProcessName;
@@ -147,11 +167,11 @@ namespace VPXCompanion
             helpLink.AutoSize = true;
             helpLink.LinkClicked += delegate { OpenHomePage(); };
 
-            status.Bounds = new Rectangle(Px(12), Px(420), Px(576), Px(40));
+            status.Bounds = new Rectangle(Px(12), Px(446), Px(576), Px(40));
             status.AutoEllipsis = true;
 
             Controls.AddRange(new Control[] { pickLabel, map, targetLabel, stretchButton, restoreButton,
-                autoBox, startupBox, gameRow, helpLink, status });
+                autoBox, selectBox, startupBox, gameRow, helpLink, status });
             helpLink.Location = new Point(ClientSize.Width - Px(12) - helpLink.Width, Px(282));
         }
 
@@ -254,10 +274,46 @@ namespace VPXCompanion
             return SpanEngine.FindGameWindows(settings.ProcessName, settings.PathContains);
         }
 
+        // Left chosen monitor: where login and character select go (the 3D view's side).
+        Rectangle? CharacterSelectTarget()
+        {
+            List<Rectangle> chosen = map.Selected;
+            return chosen.Count == 0 ? (Rectangle?)null : chosen[0];
+        }
+
+        bool InWorld(IntPtr window, DateTime now)
+        {
+            if (!settings.CharacterSelectOnOneMonitor) return true;
+            WorldState state;
+            if (!worldStates.TryGetValue(window, out state)) worldStates[window] = state = new WorldState();
+            int count = SpanEngine.CountConnections(SpanEngine.ProcessIdOf(window), settings.WorldPort);
+            return state.Update(count < 0 || count >= 2, now);   // unknown counts as in the world
+        }
+
+        // Where each open game window belongs right now.
+        Dictionary<IntPtr, Placement> Placements(List<IntPtr> open, DateTime now)
+        {
+            var result = new Dictionary<IntPtr, Placement>();
+            Rectangle? span = Target(), single = CharacterSelectTarget();
+            if (!span.HasValue) return result;
+            foreach (IntPtr h in open)
+            {
+                bool world = InWorld(h, now);
+                result[h] = new Placement { World = world, Rect = world ? span.Value : single.Value };
+            }
+            return result;
+        }
+
         async Task Tick()
         {
             if (busy) return;
+            DateTime now = DateTime.UtcNow;
             List<IntPtr> open = GameWindows();
+            foreach (IntPtr closed in worldStates.Keys.Where(h => !open.Contains(h)).ToList())
+            {
+                worldStates.Remove(closed);
+                applied.Remove(closed);
+            }
 
             if (open.Count == 0 && gameOpen)
             {
@@ -265,32 +321,36 @@ namespace VPXCompanion
                 SetStatus("The game closed. Waiting for it to open again.", false);
             }
 
-            Rectangle? target = Target();
-            watcher.Auto = settings.AutoStretch && target.HasValue;
-            Rectangle t = target ?? Rectangle.Empty;
-            List<IntPtr> due = watcher.Due(open, SpanEngine.HasFrame, h => SpanEngine.WindowRect(h) == t, DateTime.UtcNow);
+            Dictionary<IntPtr, Placement> wanted = Placements(open, now);
+            watcher.Auto = settings.AutoStretch && wanted.Count > 0;
+            foreach (KeyValuePair<IntPtr, Placement> w in wanted)
+            {
+                Placement before;
+                if (applied.TryGetValue(w.Key, out before) && before.World != w.Value.World) watcher.Retarget(w.Key, now);
+            }
+            List<IntPtr> due = watcher.Due(open, SpanEngine.HasFrame,
+                h => wanted.ContainsKey(h) && SpanEngine.WindowRect(h) == wanted[h].Rect, now);
 
             if (open.Count > 0 && !gameOpen)
             {
                 gameOpen = true;
                 if (due.Count == 0)
-                    SetStatus(watcher.Waiting(open[0]) ? "Found the game. Stretching its window in a few seconds."
+                    SetStatus(watcher.Waiting(open[0]) ? "Found the game. Placing its window in a few seconds."
                         : "Found the game. Automatic stretching is off: press Stretch Now.", false);
             }
-            if (due.Count > 0) await StretchWindows(due, t);
+            if (due.Count > 0) await PlaceWindows(due.Where(wanted.ContainsKey).ToList(), wanted);
         }
 
         async Task StretchNow()
         {
             if (busy) return;
-            Rectangle? target = Target();
-            if (!target.HasValue) { SetStatus("Pick at least one monitor first.", true); return; }
+            if (!Target().HasValue) { SetStatus("Pick at least one monitor first.", true); return; }
             List<IntPtr> open = GameWindows();
             if (open.Count == 0) { SetStatus("The game isn't running, or its program name or folder doesn't match the settings below.", true); return; }
-            await StretchWindows(open, target.Value);
+            await PlaceWindows(open, Placements(open, DateTime.UtcNow));
         }
 
-        async Task StretchWindows(List<IntPtr> windows, Rectangle target)
+        async Task PlaceWindows(List<IntPtr> windows, Dictionary<IntPtr, Placement> wanted)
         {
             busy = true;
             try
@@ -298,11 +358,15 @@ namespace VPXCompanion
                 foreach (IntPtr window in windows)
                 {
                     IntPtr h = window;
-                    string error = await Task.Run(() => SpanEngine.Stretch(h, target));
+                    Placement p = wanted[h];
+                    string error = await Task.Run(() => SpanEngine.Stretch(h, p.Rect));
                     if (error == null)
                     {
                         watcher.MarkStretched(h, DateTime.UtcNow);
-                        SetStatus(string.Format("Stretched the game window to {0} x {1} at {2:t}.", target.Width, target.Height, DateTime.Now), false);
+                        applied[h] = p;
+                        SetStatus(p.World
+                            ? string.Format("Stretched the game window to {0} x {1} at {2:t}.", p.Rect.Width, p.Rect.Height, DateTime.Now)
+                            : "Login and character select are on the left monitor. The window stretches when you enter the world.", false);
                     }
                     else
                     {

@@ -96,6 +96,67 @@ namespace VPXCompanion
             finally { NativeMethods.CloseHandle(handle); }
         }
 
+        // ---- In the world, or at login / character select? -----------------
+        //
+        // WoW keeps one connection to a game server (port 3724) at login and character
+        // select, and opens a second one when you enter the world. Only Windows' list of
+        // connections is read (as netstat shows it), never their contents.
+
+        public static int ProcessIdOf(IntPtr window)
+        {
+            int pid;
+            NativeMethods.GetWindowThreadProcessId(window, out pid);
+            return pid;
+        }
+
+        // Established connections of the process to the given remote port, or -1 if Windows
+        // wouldn't say.
+        public static int CountConnections(int processId, int remotePort)
+        {
+            int v4 = CountConnections(processId, remotePort, NativeMethods.AF_INET);
+            int v6 = CountConnections(processId, remotePort, NativeMethods.AF_INET6);
+            if (v4 < 0 && v6 < 0) return -1;
+            return Math.Max(0, v4) + Math.Max(0, v6);
+        }
+
+        static int CountConnections(int processId, int remotePort, int family)
+        {
+            // Row layouts: MIB_TCPROW_OWNER_PID (24 bytes) and MIB_TCP6ROW_OWNER_PID (56 bytes).
+            bool v6 = family == NativeMethods.AF_INET6;
+            int rowSize = v6 ? 56 : 24;
+            int stateAt = v6 ? 48 : 0, portAt = v6 ? 44 : 16, pidAt = v6 ? 52 : 20;
+
+            int size = 0;
+            NativeMethods.GetExtendedTcpTable(IntPtr.Zero, ref size, false, family, NativeMethods.TCP_TABLE_OWNER_PID_CONNECTIONS, 0);
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                size += 4096;   // room for connections opened meanwhile
+                IntPtr table = System.Runtime.InteropServices.Marshal.AllocHGlobal(size);
+                try
+                {
+                    uint result = NativeMethods.GetExtendedTcpTable(table, ref size, false, family, NativeMethods.TCP_TABLE_OWNER_PID_CONNECTIONS, 0);
+                    if (result == NativeMethods.ERROR_INSUFFICIENT_BUFFER) continue;
+                    if (result != 0) return -1;
+
+                    int rows = System.Runtime.InteropServices.Marshal.ReadInt32(table);
+                    int count = 0;
+                    for (int i = 0; i < rows; i++)
+                    {
+                        IntPtr row = IntPtr.Add(table, 4 + i * rowSize);
+                        int raw = System.Runtime.InteropServices.Marshal.ReadInt32(row, portAt);
+                        int port = ((raw & 0xFF) << 8) | ((raw >> 8) & 0xFF);   // network byte order
+                        if (System.Runtime.InteropServices.Marshal.ReadInt32(row, pidAt) == processId
+                            && System.Runtime.InteropServices.Marshal.ReadInt32(row, stateAt) == NativeMethods.MIB_TCP_STATE_ESTAB
+                            && port == remotePort)
+                            count++;
+                    }
+                    return count;
+                }
+                finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(table); }
+            }
+            return -1;
+        }
+
         // ---- The window ----------------------------------------------------
 
         public static bool HasFrame(IntPtr window)

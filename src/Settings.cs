@@ -12,6 +12,10 @@ namespace VPXCompanion
         public string ProcessName = "Wow";
         public string PathContains = "_forever_";
         public int SettleSeconds = 4;
+        // Login and character select stay on the left chosen monitor; stretch on entering the world.
+        public bool CharacterSelectOnOneMonitor = true;
+        // WoW's game-server port. A second connection to it means the player is in the world.
+        public int WorldPort = 3724;
         // Monitors the window covers, as x, y, width, height. Empty means the default pick.
         public List<int[]> Monitors = new List<int[]>();
 
@@ -35,6 +39,7 @@ namespace VPXCompanion
                         if (s.ProcessName == null) s.ProcessName = "Wow";
                         if (s.PathContains == null) s.PathContains = "";
                         s.SettleSeconds = Math.Max(1, Math.Min(60, s.SettleSeconds));
+                        if (s.WorldPort <= 0 || s.WorldPort > 65535) s.WorldPort = 3724;
                         return s;
                     }
                 }
