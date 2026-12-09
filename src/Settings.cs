@@ -18,6 +18,9 @@ namespace VPXCompanion
         public int WorldPort = 3724;
         // Seconds without the world connection before the window goes back to one monitor.
         public int LeaveDelaySeconds = 3;
+        // Windows kept above the game (Win+Ctrl+T) are raised only while the game is the
+        // active window; false keeps them above everything while the game is open.
+        public bool PinOnlyWhileGameActive = true;
         // Monitors the window covers, as x, y, width, height. Empty means the default pick.
         public List<int[]> Monitors = new List<int[]>();
 

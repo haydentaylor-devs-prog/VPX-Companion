@@ -37,6 +37,9 @@ namespace VPXCompanion.Tests
             Connections();
             Console.WriteLine("Settings");
             SettingsRoundTrip();
+            Console.WriteLine("Keeping windows above the game");
+            PinRules();
+            PinWindows();
             Console.WriteLine("Test window");
             TestWindow();
             if (args.Length > 0 && args[0] == "live")
@@ -188,6 +191,71 @@ namespace VPXCompanion.Tests
 
             File.WriteAllText(path, "{ not json");
             Check("broken file falls back to defaults", Settings.Load(path).AutoStretch);
+        }
+
+        static void PinRules()
+        {
+            Check("game closed: lowered", Pinner.WantRaised(false, true, Foreground.Game) == false);
+            Check("game closed, always mode: lowered", Pinner.WantRaised(false, false, Foreground.Game) == false);
+            Check("game active: raised", Pinner.WantRaised(true, true, Foreground.Game) == true);
+            Check("pinned window active: stays raised", Pinner.WantRaised(true, true, Foreground.Pinned) == true);
+            Check("another program active: lowered", Pinner.WantRaised(true, true, Foreground.Other) == false);
+            Check("taskbar or Alt+Tab: no change", Pinner.WantRaised(true, true, Foreground.Passing) == null);
+            Check("always mode, another program: still raised", Pinner.WantRaised(true, false, Foreground.Other) == true);
+            Check("taskbar class counts as passing", Pinner.IsPassingClass("Shell_TrayWnd") && Pinner.IsPassingClass("MultitaskingViewFrame"));
+            Check("a browser class does not", !Pinner.IsPassingClass("Chrome_WidgetWin_1"));
+        }
+
+        static Form MakeWindow(string title, Rectangle bounds)
+        {
+            var form = new Form { Text = title, StartPosition = FormStartPosition.Manual, Bounds = bounds };
+            form.Show();
+            Application.DoEvents();
+            return form;
+        }
+
+        static void PinWindows()
+        {
+            Rectangle main = Screen.PrimaryScreen.Bounds;
+            Form game = MakeWindow("VPX pin test: game", R(main.X + 60, main.Y + 60, 500, 300));
+            Form browser = MakeWindow("VPX pin test: browser", R(main.X + 200, main.Y + 120, 400, 250));
+            Form other = MakeWindow("VPX pin test: other", R(main.X + 300, main.Y + 160, 400, 250));
+            IntPtr b = browser.Handle;
+
+            var pinner = new Pinner();
+            Check("pinning adds the window", pinner.Toggle(b) && pinner.IsPinned(b));
+            Check("not on top until raised", !Pinner.IsTopmost(b));
+            pinner.Apply(true, game.Handle);
+            Application.DoEvents();
+            Check("raised: always on top", Pinner.IsTopmost(b) && pinner.Raised);
+            Check("game window untouched", !Pinner.IsTopmost(game.Handle));
+            pinner.Apply(null, IntPtr.Zero);
+            Check("passing window: still on top", Pinner.IsTopmost(b));
+            pinner.Apply(false, other.Handle);
+            Application.DoEvents();
+            Check("lowered: no longer on top", !Pinner.IsTopmost(b) && !pinner.Raised);
+            Check("lowered just under the active window", NativeMethods.GetWindow(other.Handle, 2 /* GW_HWNDNEXT */) == b);
+            pinner.Apply(true, game.Handle);
+            Check("raised again", Pinner.IsTopmost(b));
+            Check("unpinning while raised drops on-top", !pinner.Toggle(b) && !Pinner.IsTopmost(b));
+            pinner.Toggle(b);
+            pinner.Apply(true, game.Handle);
+            pinner.UnpinAll();
+            Check("unpin all clears on-top and the list", !Pinner.IsTopmost(b) && pinner.Pinned.Count == 0);
+
+            pinner.Toggle(b);
+            browser.Close();
+            Application.DoEvents();
+            Check("closed windows are forgotten", pinner.Prune(NativeMethods.IsWindow) && pinner.Pinned.Count == 0);
+
+            var exclude = new HashSet<IntPtr> { game.Handle };
+            List<IntPtr> candidates = Pinner.Candidates(exclude);
+            Check("window list offers open windows", candidates.Contains(other.Handle));
+            Check("window list leaves out excluded ones", !candidates.Contains(game.Handle));
+            Check("root of a window is itself", Pinner.Root(other.Handle) == other.Handle);
+            Check("title is read", Pinner.TitleOf(other.Handle) == "VPX pin test: other");
+            game.Close();
+            other.Close();
         }
 
         static void TestWindow()

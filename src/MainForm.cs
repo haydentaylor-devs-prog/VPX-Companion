@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Media;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -34,6 +35,19 @@ namespace VPXCompanion
         readonly NotifyIcon tray = new NotifyIcon();
         readonly ToolStripMenuItem trayAuto = new ToolStripMenuItem("Stretch Automatically");
         readonly ToolStripMenuItem trayStartup = new ToolStripMenuItem("Start with Windows");
+        readonly ToolStripMenuItem trayUnpin = new ToolStripMenuItem("Stop Keeping Windows Above the Game");
+        readonly Label pinLabel = new Label();
+        readonly ListBox pinList = new ListBox();
+        readonly Button addPinButton = new Button();
+        readonly Button removePinButton = new Button();
+        readonly CheckBox pinActiveBox = new CheckBox();
+        readonly ContextMenuStrip addPinMenu = new ContextMenuStrip();
+        readonly Pinner pinner = new Pinner();
+        readonly NativeMethods.WinEventProc foregroundProc;
+        IntPtr foregroundHook;
+        bool hotkeyOk;
+        bool pinGameOpen;
+        const int PinHotkeyId = 1;
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
         readonly float dpiScale;
 
@@ -63,7 +77,7 @@ namespace VPXCompanion
             Font = new Font("Segoe UI", 9f);
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
-            ClientSize = Scaled(600, 496);
+            ClientSize = Scaled(600, 610);
             StartPosition = FormStartPosition.CenterScreen;
             Icon = LoadIcon(Size.Empty);
 
@@ -83,9 +97,14 @@ namespace VPXCompanion
             SetStatus("Waiting for the game to open.", false);
             Log.Write("VPX Companion " + Program.Version + " started" + (startHidden ? " in the tray" : ""));
 
+            if (!IsHandleCreated) CreateHandle();
+            TryRegisterHotkey();
+            foregroundProc = delegate { UpdatePins(); };   // kept in a field so it isn't garbage collected
+            foregroundHook = NativeMethods.SetWinEventHook(NativeMethods.EVENT_SYSTEM_FOREGROUND, NativeMethods.EVENT_SYSTEM_FOREGROUND,
+                IntPtr.Zero, foregroundProc, 0, 0, NativeMethods.WINEVENT_OUTOFCONTEXT);
+
             if (showSignal != null)
             {
-                if (!IsHandleCreated) CreateHandle();
                 var waiter = new Thread(() =>
                 {
                     while (showSignal.WaitOne())
@@ -150,7 +169,9 @@ namespace VPXCompanion
             startupBox.Checked = IsStartupEnabled();
             startupBox.CheckedChanged += delegate { SetStartup(startupBox.Checked); };
 
-            var gameRow = new FlowLayoutPanel { Location = new Point(Px(9), Px(402)), Size = Scaled(580, 30), WrapContents = false };
+            BuildPinControls(tips);
+
+            var gameRow = new FlowLayoutPanel { Location = new Point(Px(9), Px(516)), Size = Scaled(580, 30), WrapContents = false };
             var nameLabel = new Label { Text = "Game program:", AutoSize = true, Margin = new Padding(3, Px(6), 3, 0) };
             processBox.Width = Px(80);
             processBox.Text = settings.ProcessName;
@@ -167,11 +188,12 @@ namespace VPXCompanion
             helpLink.AutoSize = true;
             helpLink.LinkClicked += delegate { OpenHomePage(); };
 
-            status.Bounds = new Rectangle(Px(12), Px(446), Px(576), Px(40));
+            status.Bounds = new Rectangle(Px(12), Px(560), Px(576), Px(40));
             status.AutoEllipsis = true;
 
             Controls.AddRange(new Control[] { pickLabel, map, targetLabel, stretchButton, restoreButton,
-                autoBox, selectBox, startupBox, gameRow, helpLink, status });
+                autoBox, selectBox, startupBox, pinLabel, pinList, addPinButton, removePinButton, pinActiveBox,
+                gameRow, helpLink, status });
             helpLink.Location = new Point(ClientSize.Width - Px(12) - helpLink.Width, Px(282));
         }
 
@@ -191,6 +213,8 @@ namespace VPXCompanion
             trayStartup.Checked = startupBox.Checked;
             trayStartup.Click += delegate { startupBox.Checked = !startupBox.Checked; };
             menu.Items.Add(trayStartup);
+            trayUnpin.Click += delegate { pinner.UnpinAll(); RefreshPinList(); SetStatus("No windows are kept above the game now.", false); };
+            menu.Items.Add(trayUnpin);
             menu.Items.Add("Exit", null, delegate { ExitApp(); });
 
             tray.Icon = LoadIcon(SystemInformation.SmallIconSize);
@@ -315,6 +339,11 @@ namespace VPXCompanion
                 applied.Remove(closed);
             }
 
+            if (pinner.Prune(NativeMethods.IsWindow)) RefreshPinList();
+            else if (Visible) RefreshPinList();   // titles change (browser tabs)
+            if (!hotkeyOk) TryRegisterHotkey();
+            if ((open.Count > 0) != pinGameOpen) UpdatePins();
+
             if (open.Count == 0 && gameOpen)
             {
                 gameOpen = false;
@@ -368,6 +397,10 @@ namespace VPXCompanion
                             ? string.Format("Stretched the game window to {0} x {1} at {2:t}.", p.Rect.Width, p.Rect.Height, DateTime.Now)
                             : "Login and character select are on the left monitor. The window stretches when you enter the world.", false);
                     }
+                    else if (!NativeMethods.IsWindow(h))
+                    {
+                        applied.Remove(h);   // the game closed while its window was being placed
+                    }
                     else
                     {
                         watcher.LeaveAlone(h, DateTime.UtcNow);
@@ -405,6 +438,159 @@ namespace VPXCompanion
         {
             try { Process.Start(Program.HomePage); }
             catch (Exception e) { SetStatus("Could not open the browser: " + e.Message, true); }
+        }
+
+        // ---- Windows kept above the game -----------------------------------
+
+        void BuildPinControls(ToolTip tips)
+        {
+            pinLabel.Text = "Keep these windows above the game (press Win+Ctrl+T in any window to add or remove it):";
+            pinLabel.AutoSize = true;
+            pinLabel.Location = new Point(Px(12), Px(404));
+
+            pinList.Bounds = new Rectangle(Px(12), Px(426), Px(436), Px(56));
+            pinList.IntegralHeight = false;
+            pinList.SelectedIndexChanged += delegate { removePinButton.Enabled = pinList.SelectedIndex >= 0; };
+
+            addPinButton.Text = "Add Window...";
+            addPinButton.Bounds = new Rectangle(Px(456), Px(425), Px(132), Px(26));
+            addPinButton.Click += delegate { ShowAddPinMenu(); };
+            tips.SetToolTip(addPinButton, "Pick an open window, such as a browser or video, to keep above the game.");
+
+            removePinButton.Text = "Remove";
+            removePinButton.Bounds = new Rectangle(Px(456), Px(457), Px(132), Px(26));
+            removePinButton.Enabled = false;
+            removePinButton.Click += delegate
+            {
+                int i = pinList.SelectedIndex;
+                if (i >= 0 && i < pinner.Pinned.Count) TogglePin(pinner.Pinned[i]);
+            };
+
+            pinActiveBox.Text = "Only while the game is the active window (tabbing to another program lowers them)";
+            pinActiveBox.AutoSize = true;
+            pinActiveBox.Location = new Point(Px(12), Px(488));
+            pinActiveBox.Checked = settings.PinOnlyWhileGameActive;
+            pinActiveBox.CheckedChanged += delegate
+            {
+                settings.PinOnlyWhileGameActive = pinActiveBox.Checked;
+                settings.Save(settingsPath);
+                UpdatePins();
+            };
+            tips.SetToolTip(pinActiveBox, "Unticked, the windows stay on top of everything while the game is open, like \"Always on top\".");
+            RefreshPinList();
+        }
+
+        void TryRegisterHotkey()
+        {
+            hotkeyOk = NativeMethods.RegisterHotKey(Handle, PinHotkeyId,
+                NativeMethods.MOD_WIN | NativeMethods.MOD_CONTROL | NativeMethods.MOD_NOREPEAT, (uint)Keys.T);
+            if (!hotkeyOk && pinLabel.Text.Length > 0)
+                pinLabel.Text = "Keep these windows above the game (Win+Ctrl+T is in use by another program, such as PowerToys):";
+            else if (hotkeyOk)
+                pinLabel.Text = "Keep these windows above the game (press Win+Ctrl+T in any window to add or remove it):";
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == NativeMethods.WM_HOTKEY && m.WParam.ToInt32() == PinHotkeyId)
+            {
+                OnPinHotkey();
+                return;
+            }
+            base.WndProc(ref m);
+        }
+
+        void OnPinHotkey()
+        {
+            IntPtr h = Pinner.Root(NativeMethods.GetForegroundWindow());
+            string refusal = PinRefusal(h);
+            if (refusal != null)
+            {
+                SystemSounds.Beep.Play();
+                SetStatus(refusal, true);
+                return;
+            }
+            TogglePin(h);
+        }
+
+        string PinRefusal(IntPtr h)
+        {
+            if (h == IntPtr.Zero) return "No window is active.";
+            if (GameWindows().Contains(h)) return "That's the game window. Press Win+Ctrl+T in the window you want kept above the game.";
+            if (h == Handle) return "VPX Companion's own window can't be kept above the game.";
+            string cls = Pinner.ClassOf(h);
+            if (Pinner.IsPassingClass(cls) || cls == "Progman" || cls == "WorkerW") return "That window can't be kept above the game.";
+            return null;
+        }
+
+        void TogglePin(IntPtr h)
+        {
+            bool nowPinned = pinner.Toggle(h);
+            string title = Shorten(Pinner.TitleOf(h), 60);
+            SystemSounds.Asterisk.Play();
+            if (nowPinned)
+                SetStatus("Keeping \"" + title + "\" above the game" + (GameWindows().Count > 0 ? "." : " once the game is open."), false);
+            else
+                SetStatus("No longer keeping \"" + title + "\" above the game.", false);
+            RefreshPinList();
+            UpdatePins();
+        }
+
+        void ShowAddPinMenu()
+        {
+            addPinMenu.Items.Clear();
+            var exclude = new HashSet<IntPtr>(GameWindows()) { Handle };
+            foreach (IntPtr p in pinner.Pinned) exclude.Add(p);
+            foreach (IntPtr h in Pinner.Candidates(exclude))
+            {
+                IntPtr window = h;
+                addPinMenu.Items.Add(Shorten(Pinner.TitleOf(h), 70), null, delegate { TogglePin(window); });
+            }
+            if (addPinMenu.Items.Count == 0) addPinMenu.Items.Add(new ToolStripMenuItem("No other windows are open") { Enabled = false });
+            addPinMenu.Show(addPinButton, new Point(0, addPinButton.Height));
+        }
+
+        void RefreshPinList()
+        {
+            List<string> titles = pinner.Pinned.Select(h => Shorten(Pinner.TitleOf(h), 80)).ToList();
+            bool same = titles.Count == pinList.Items.Count;
+            for (int i = 0; same && i < titles.Count; i++) same = (string)pinList.Items[i] == titles[i];
+            if (!same)
+            {
+                int selected = pinList.SelectedIndex;
+                pinList.BeginUpdate();
+                pinList.Items.Clear();
+                foreach (string t in titles) pinList.Items.Add(t);
+                if (selected >= 0 && selected < titles.Count) pinList.SelectedIndex = selected;
+                pinList.EndUpdate();
+            }
+            removePinButton.Enabled = pinList.SelectedIndex >= 0;
+            trayUnpin.Enabled = titles.Count > 0;
+        }
+
+        // Raises or lowers the pinned windows for whatever is active now.
+        void UpdatePins()
+        {
+            List<IntPtr> games = GameWindows();
+            pinGameOpen = games.Count > 0;
+            if (pinner.Pinned.Count == 0) return;
+            IntPtr active = Pinner.Root(NativeMethods.GetForegroundWindow());
+            pinner.Apply(Pinner.WantRaised(pinGameOpen, settings.PinOnlyWhileGameActive, Classify(active, games)), active);
+        }
+
+        Foreground Classify(IntPtr active, List<IntPtr> games)
+        {
+            if (active == IntPtr.Zero) return Foreground.Passing;
+            if (games.Contains(active)) return Foreground.Game;
+            if (pinner.IsPinned(active)) return Foreground.Pinned;
+            if (Pinner.IsPassingClass(Pinner.ClassOf(active))) return Foreground.Passing;
+            return Foreground.Other;
+        }
+
+        static string Shorten(string text, int max)
+        {
+            if (string.IsNullOrEmpty(text)) return "(untitled window)";
+            return text.Length <= max ? text : text.Substring(0, max - 3) + "...";
         }
 
         // ---- Start with Windows --------------------------------------------
@@ -450,6 +636,7 @@ namespace VPXCompanion
         void ExitApp()
         {
             exiting = true;
+            pinner.UnpinAll();   // don't leave a browser stuck on top after exiting
             tray.Visible = false;
             Application.Exit();
         }
@@ -475,6 +662,9 @@ namespace VPXCompanion
             if (disposing)
             {
                 SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
+                pinner.UnpinAll();
+                if (foregroundHook != IntPtr.Zero) NativeMethods.UnhookWinEvent(foregroundHook);
+                if (hotkeyOk && IsHandleCreated) NativeMethods.UnregisterHotKey(Handle, PinHotkeyId);
                 timer.Dispose();
                 tray.Dispose();
             }
