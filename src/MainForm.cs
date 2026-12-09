@@ -77,7 +77,7 @@ namespace VPXCompanion
             {
                 SetStatus("The game keeps changing its window size back. In the game, set Options > Graphics > Display Mode to Windowed.", true);
             };
-            timer.Interval = 2000;
+            timer.Interval = 1000;
             timer.Tick += async delegate { await Tick(); };
             timer.Start();
             SetStatus("Waiting for the game to open.", false);
@@ -285,7 +285,7 @@ namespace VPXCompanion
         {
             if (!settings.CharacterSelectOnOneMonitor) return true;
             WorldState state;
-            if (!worldStates.TryGetValue(window, out state)) worldStates[window] = state = new WorldState();
+            if (!worldStates.TryGetValue(window, out state)) worldStates[window] = state = new WorldState { LeaveDelay = TimeSpan.FromSeconds(settings.LeaveDelaySeconds) };
             int count = SpanEngine.CountConnections(SpanEngine.ProcessIdOf(window), settings.WorldPort);
             return state.Update(count < 0 || count >= 2, now);   // unknown counts as in the world
         }

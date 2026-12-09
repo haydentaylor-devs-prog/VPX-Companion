@@ -7,7 +7,7 @@ namespace VPXCompanion
     // brief gap while changing servers doesn't shrink the window during a loading screen.
     public sealed class WorldState
     {
-        public TimeSpan LeaveDelay = TimeSpan.FromSeconds(15);
+        public TimeSpan LeaveDelay = TimeSpan.FromSeconds(3);
 
         bool inWorld;
         DateTime? outSince;

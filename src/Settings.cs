@@ -16,6 +16,8 @@ namespace VPXCompanion
         public bool CharacterSelectOnOneMonitor = true;
         // WoW's game-server port. A second connection to it means the player is in the world.
         public int WorldPort = 3724;
+        // Seconds without the world connection before the window goes back to one monitor.
+        public int LeaveDelaySeconds = 3;
         // Monitors the window covers, as x, y, width, height. Empty means the default pick.
         public List<int[]> Monitors = new List<int[]>();
 
@@ -40,6 +42,7 @@ namespace VPXCompanion
                         if (s.PathContains == null) s.PathContains = "";
                         s.SettleSeconds = Math.Max(1, Math.Min(60, s.SettleSeconds));
                         if (s.WorldPort <= 0 || s.WorldPort > 65535) s.WorldPort = 3724;
+                        s.LeaveDelaySeconds = Math.Max(0, Math.Min(60, s.LeaveDelaySeconds));
                         return s;
                     }
                 }

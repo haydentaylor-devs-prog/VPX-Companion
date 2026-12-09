@@ -128,10 +128,10 @@ namespace VPXCompanion.Tests
             DateTime t0 = new DateTime(2026, 1, 1, 12, 0, 0);
             Check("starts at character select", !s.Update(false, t0));
             Check("second connection = in the world at once", s.Update(true, t0.AddSeconds(30)));
-            Check("a short gap (server change) keeps it in the world", s.Update(false, t0.AddSeconds(31)) && s.Update(false, t0.AddSeconds(40)));
-            Check("connection back: still in the world", s.Update(true, t0.AddSeconds(41)));
-            s.Update(false, t0.AddSeconds(50));
-            Check("15 s without it = back at character select", !s.Update(false, t0.AddSeconds(65)));
+            Check("a short gap (server change) keeps it in the world", s.Update(false, t0.AddSeconds(31)) && s.Update(false, t0.AddSeconds(33)));
+            Check("connection back: still in the world", s.Update(true, t0.AddSeconds(34)));
+            s.Update(false, t0.AddSeconds(40));
+            Check("3 s without it = back at character select", !s.Update(false, t0.AddSeconds(43)));
 
             var w = new Watcher();
             IntPtr a = new IntPtr(202);
