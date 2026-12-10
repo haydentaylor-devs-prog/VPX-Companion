@@ -2,15 +2,18 @@ using System;
 
 namespace VPXCompanion
 {
-    // Smooths the "in the world" signal for one game window. Entering the world counts
-    // at once; leaving only counts after LeaveDelay without the world connection, so a
-    // brief gap while changing servers doesn't shrink the window during a loading screen.
+    // Smooths the "in the world" signal for one game window. Entering only counts after
+    // EnterDelay with the world connection (logging in also opens a second connection
+    // for a few seconds); leaving only counts after LeaveDelay without it, so a brief
+    // gap while changing servers doesn't shrink the window during a loading screen.
+    // Entering the world is normally caught earlier by EnterSignal; this is the fallback.
     public sealed class WorldState
     {
+        public TimeSpan EnterDelay = TimeSpan.Zero;
         public TimeSpan LeaveDelay = TimeSpan.FromSeconds(3);
 
         bool inWorld;
-        DateTime? outSince;
+        DateTime? outSince, connectedSince;
 
         public bool InWorld { get { return inWorld; } }
 
@@ -18,11 +21,14 @@ namespace VPXCompanion
         {
             if (connectedToWorld)
             {
-                inWorld = true;
                 outSince = null;
+                if (!connectedSince.HasValue) connectedSince = now;
+                if (now - connectedSince.Value >= EnterDelay) inWorld = true;
             }
-            else if (inWorld)
+            else
             {
+                connectedSince = null;
+                if (!inWorld) return false;
                 if (!outSince.HasValue) outSince = now;
                 else if (now - outSince.Value >= LeaveDelay)
                 {

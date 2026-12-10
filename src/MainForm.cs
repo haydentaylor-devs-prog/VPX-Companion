@@ -63,6 +63,9 @@ namespace VPXCompanion
         // Early stretches the busy game was slow to take (see PlaceWindows): redone once in the world.
         readonly Dictionary<IntPtr, DateTime> redoInWorld = new Dictionary<IntPtr, DateTime>();
         const int SlowStretchMs = 1000;
+        readonly HashSet<IntPtr> beenInWorld = new HashSet<IntPtr>();   // windows past their first world entry
+        readonly Dictionary<IntPtr, int> lastCount = new Dictionary<IntPtr, int>();
+        readonly Dictionary<IntPtr, DateTime> countSince = new Dictionary<IntPtr, DateTime>();
         IntPtr configWatcherWindow;
 
         sealed class Placement
@@ -315,11 +318,25 @@ namespace VPXCompanion
         {
             if (!settings.CharacterSelectOnOneMonitor) return true;
             WorldState state;
-            if (!worldStates.TryGetValue(window, out state)) worldStates[window] = state = new WorldState { LeaveDelay = TimeSpan.FromSeconds(settings.LeaveDelaySeconds) };
+            if (!worldStates.TryGetValue(window, out state))
+                worldStates[window] = state = new WorldState { LeaveDelay = TimeSpan.FromSeconds(settings.LeaveDelaySeconds), EnterDelay = TimeSpan.FromSeconds(8) };
             int count = SpanEngine.CountConnections(SpanEngine.ProcessIdOf(window), settings.WorldPort);
-            bool world = state.Update(count < 0 || count >= 2, now);   // unknown counts as in the world
-            if (count >= 2) enterSignal.Clear(window);
+            NoteCount(window, count, now);
+            bool connected = count < 0 || count >= 2;   // unknown counts as in the world
+            bool world = state.Update(connected, now);
+            if (world) { enterSignal.Clear(window); beenInWorld.Add(window); }
+            else if (connected) enterSignal.Renew(window, now);
             return world || enterSignal.Entering(window, now);
+        }
+
+        void NoteCount(IntPtr window, int count, DateTime now)
+        {
+            int before;
+            if (!lastCount.TryGetValue(window, out before) || before != count)
+            {
+                lastCount[window] = count;
+                countSince[window] = now;
+            }
         }
 
         // ---- Early Enter World signal (see EnterSignal) -------------------------
@@ -357,7 +374,10 @@ namespace VPXCompanion
                 bool atCharacterSelect = applied.TryGetValue(h, out p) && !p.World;
                 if (!atCharacterSelect) continue;
                 int count = SpanEngine.CountConnections(SpanEngine.ProcessIdOf(h), settings.WorldPort);
-                if (enterSignal.ConfigSaved(h, true, count, now)) any = true;
+                NoteCount(h, count, now);
+                DateTime since;
+                TimeSpan unchanged = countSince.TryGetValue(h, out since) ? now - since : TimeSpan.Zero;
+                if (enterSignal.ConfigSaved(h, true, count, unchanged, now)) any = true;
             }
             if (!any) return;
             Log.Write("Enter World clicked (the game saved its settings at character select): stretching during the loading screen.");
@@ -389,6 +409,9 @@ namespace VPXCompanion
                 applied.Remove(closed);
                 enterSignal.Clear(closed);
                 redoInWorld.Remove(closed);
+                beenInWorld.Remove(closed);
+                lastCount.Remove(closed);
+                countSince.Remove(closed);
             }
             WatchConfig(open);
 
@@ -469,6 +492,7 @@ namespace VPXCompanion
                     IntPtr h = window;
                     Placement p = wanted[h];
                     bool early = p.World && enterSignal.Entering(h, DateTime.UtcNow);
+                    bool firstEntry = !beenInWorld.Contains(h);
                     var clock = Stopwatch.StartNew();
                     string error = await Task.Run(() => SpanEngine.Stretch(h, p.Rect));
                     long ms = clock.ElapsedMilliseconds;
@@ -479,7 +503,9 @@ namespace VPXCompanion
                         if (p.World) Log.Write(string.Format("The stretch took {0} ms{1}.", ms, early ? " (during the loading screen)" : ""));
                         // A cold launch keeps the game too busy to take in a resize properly: the
                         // window gets wider but the picture stays one monitor wide (2026-12-10).
-                        if (early && ms > SlowStretchMs) redoInWorld[h] = DateTime.UtcNow;
+                        // The first world entry after a cold launch keeps the old size however fast the
+                        // stretch is (2026-12-10, 0.43 s), so that one is always redone.
+                        if (early && (ms > SlowStretchMs || firstEntry)) redoInWorld[h] = DateTime.UtcNow;
                         SetStatus(p.World
                             ? string.Format("Stretched the game window to {0} x {1} at {2:t}.", p.Rect.Width, p.Rect.Height, DateTime.Now)
                             : "Login and character select are on the left monitor. The window stretches when you enter the world.", false);

@@ -131,11 +131,16 @@ namespace VPXCompanion.Tests
             var s = new WorldState();
             DateTime t0 = new DateTime(2026, 1, 1, 12, 0, 0);
             Check("starts at character select", !s.Update(false, t0));
-            Check("second connection = in the world at once", s.Update(true, t0.AddSeconds(30)));
+            Check("second connection = in the world at once (no delay set)", s.Update(true, t0.AddSeconds(30)));
             Check("a short gap (server change) keeps it in the world", s.Update(false, t0.AddSeconds(31)) && s.Update(false, t0.AddSeconds(33)));
             Check("connection back: still in the world", s.Update(true, t0.AddSeconds(34)));
             s.Update(false, t0.AddSeconds(40));
             Check("3 s without it = back at character select", !s.Update(false, t0.AddSeconds(43)));
+
+            var d = new WorldState { EnterDelay = TimeSpan.FromSeconds(8) };
+            Check("with a delay: the second connection isn't trusted at once", !d.Update(true, t0) && !d.Update(true, t0.AddSeconds(6)));
+            Check("the login's brief second connection (6 s) never counts", !d.Update(false, t0.AddSeconds(6.5)) && !d.Update(true, t0.AddSeconds(10)));
+            Check("8 s of it = in the world", !d.Update(true, t0.AddSeconds(17)) && d.Update(true, t0.AddSeconds(18)));
 
             var w = new Watcher();
             IntPtr a = new IntPtr(202);
@@ -199,13 +204,21 @@ namespace VPXCompanion.Tests
             var sig = new EnterSignal();
             IntPtr w = new IntPtr(7);
             DateTime t = new DateTime(2026, 12, 10, 15, 8, 34);
-            Check("settings save in the world: ignored", !sig.ConfigSaved(w, false, 2, t) && !sig.Entering(w, t));
-            Check("settings save on logout (still stretched, 1 connection): ignored", !sig.ConfigSaved(w, false, 1, t));
-            Check("settings save at the login screen (no connection): ignored", !sig.ConfigSaved(w, true, 0, t));
-            Check("settings save at character select: entering the world", sig.ConfigSaved(w, true, 1, t) && sig.Entering(w, t.AddSeconds(1)));
-            Check("still entering 19 s later", sig.Entering(w, t.AddSeconds(19)));
-            Check("no world connection after 20 s: back to character select", !sig.Entering(w, t.AddSeconds(20)) && !sig.Entering(w, t.AddSeconds(1)));
-            sig.ConfigSaved(w, true, 1, t);
+            TimeSpan long_ = TimeSpan.FromSeconds(20), justNow = TimeSpan.FromSeconds(0.1);
+            Check("settings save in the world: ignored", !sig.ConfigSaved(w, false, 2, long_, t) && !sig.Entering(w, t));
+            Check("settings save on logout (still stretched, 1 connection): ignored", !sig.ConfigSaved(w, false, 1, long_, t));
+            Check("settings save at the login screen (no connection): ignored", !sig.ConfigSaved(w, true, 0, long_, t));
+            Check("settings save on arriving at character select (count just changed): ignored", !sig.ConfigSaved(w, true, 1, justNow, t));
+            Check("settings save at character select: entering the world", sig.ConfigSaved(w, true, 1, long_, t) && sig.Entering(w, t.AddSeconds(1)));
+            Check("still entering 29 s later", sig.Entering(w, t.AddSeconds(29)));
+            Check("no world connection after 30 s: back to character select", !sig.Entering(w, t.AddSeconds(30)) && !sig.Entering(w, t.AddSeconds(1)));
+            sig.ConfigSaved(w, true, 1, long_, t);
+            sig.Renew(w, t.AddSeconds(25));
+            Check("renewed while the world connection settles", sig.Entering(w, t.AddSeconds(40)));
+            sig.Clear(w);
+            sig.Renew(w, t.AddSeconds(41));
+            Check("renew doesn't start a signal by itself", !sig.Entering(w, t.AddSeconds(41)));
+            sig.ConfigSaved(w, true, 1, long_, t);
             sig.Clear(w);
             Check("world connection arrived: signal cleared", !sig.Entering(w, t.AddSeconds(1)));
         }
