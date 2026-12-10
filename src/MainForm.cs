@@ -60,6 +60,9 @@ namespace VPXCompanion
         readonly Dictionary<IntPtr, Placement> applied = new Dictionary<IntPtr, Placement>();
         readonly EnterSignal enterSignal = new EnterSignal();
         FileSystemWatcher configWatcher;
+        // Early stretches the busy game was slow to take (see PlaceWindows): redone once in the world.
+        readonly Dictionary<IntPtr, DateTime> redoInWorld = new Dictionary<IntPtr, DateTime>();
+        const int SlowStretchMs = 1000;
         IntPtr configWatcherWindow;
 
         sealed class Placement
@@ -385,6 +388,7 @@ namespace VPXCompanion
                 worldStates.Remove(closed);
                 applied.Remove(closed);
                 enterSignal.Clear(closed);
+                redoInWorld.Remove(closed);
             }
             WatchConfig(open);
 
@@ -417,6 +421,33 @@ namespace VPXCompanion
                         : "Found the game. Automatic stretching is off: press Stretch Now.", false);
             }
             if (due.Count > 0) await PlaceWindows(due.Where(wanted.ContainsKey).ToList(), wanted);
+            await RedoSlowStretches(open, wanted);
+        }
+
+        // Once the game is in the world (and idle), an early stretch it was too busy to take
+        // is done again: to one monitor and back, like Put Window Back + Stretch Now.
+        async Task RedoSlowStretches(List<IntPtr> open, Dictionary<IntPtr, Placement> wanted)
+        {
+            if (busy || redoInWorld.Count == 0) return;
+            foreach (IntPtr h in redoInWorld.Keys.ToList())
+            {
+                Placement p;
+                if (!open.Contains(h) || !wanted.TryGetValue(h, out p) || !p.World) { redoInWorld.Remove(h); continue; }
+                if (SpanEngine.CountConnections(SpanEngine.ProcessIdOf(h), settings.WorldPort) < 2) continue;   // still loading
+                if (DateTime.UtcNow - redoInWorld[h] < TimeSpan.FromSeconds(5)) continue;
+                redoInWorld.Remove(h);
+                Rectangle? single = CharacterSelectTarget();
+                if (!single.HasValue) continue;
+                busy = true;
+                try
+                {
+                    IntPtr window = h;
+                    string error = await Task.Run(() => SpanEngine.Stretch(window, single.Value) ?? SpanEngine.Stretch(window, p.Rect));
+                    watcher.MarkStretched(h, DateTime.UtcNow);
+                    SetStatus(error ?? "The game was busy loading when its window was stretched, so it was stretched again to make the picture fill it.", error != null);
+                }
+                finally { busy = false; }
+            }
         }
 
         async Task StretchNow()
@@ -437,11 +468,18 @@ namespace VPXCompanion
                 {
                     IntPtr h = window;
                     Placement p = wanted[h];
+                    bool early = p.World && enterSignal.Entering(h, DateTime.UtcNow);
+                    var clock = Stopwatch.StartNew();
                     string error = await Task.Run(() => SpanEngine.Stretch(h, p.Rect));
+                    long ms = clock.ElapsedMilliseconds;
                     if (error == null)
                     {
                         watcher.MarkStretched(h, DateTime.UtcNow);
                         applied[h] = p;
+                        if (p.World) Log.Write(string.Format("The stretch took {0} ms{1}.", ms, early ? " (during the loading screen)" : ""));
+                        // A cold launch keeps the game too busy to take in a resize properly: the
+                        // window gets wider but the picture stays one monitor wide (2026-12-10).
+                        if (early && ms > SlowStretchMs) redoInWorld[h] = DateTime.UtcNow;
                         SetStatus(p.World
                             ? string.Format("Stretched the game window to {0} x {1} at {2:t}.", p.Rect.Width, p.Rect.Height, DateTime.Now)
                             : "Login and character select are on the left monitor. The window stretches when you enter the world.", false);
