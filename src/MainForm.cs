@@ -58,6 +58,9 @@ namespace VPXCompanion
         bool gameOpen;
         readonly Dictionary<IntPtr, WorldState> worldStates = new Dictionary<IntPtr, WorldState>();
         readonly Dictionary<IntPtr, Placement> applied = new Dictionary<IntPtr, Placement>();
+        readonly EnterSignal enterSignal = new EnterSignal();
+        FileSystemWatcher configWatcher;
+        IntPtr configWatcherWindow;
 
         sealed class Placement
         {
@@ -311,7 +314,51 @@ namespace VPXCompanion
             WorldState state;
             if (!worldStates.TryGetValue(window, out state)) worldStates[window] = state = new WorldState { LeaveDelay = TimeSpan.FromSeconds(settings.LeaveDelaySeconds) };
             int count = SpanEngine.CountConnections(SpanEngine.ProcessIdOf(window), settings.WorldPort);
-            return state.Update(count < 0 || count >= 2, now);   // unknown counts as in the world
+            bool world = state.Update(count < 0 || count >= 2, now);   // unknown counts as in the world
+            if (count >= 2) enterSignal.Clear(window);
+            return world || enterSignal.Entering(window, now);
+        }
+
+        // ---- Early Enter World signal (see EnterSignal) -------------------------
+
+        // Watches the game's WTF\Config.wtf for the open game window's install.
+        void WatchConfig(List<IntPtr> open)
+        {
+            IntPtr window = open.Count > 0 && settings.CharacterSelectOnOneMonitor ? open[0] : IntPtr.Zero;
+            if (window == configWatcherWindow) return;
+            if (configWatcher != null) { configWatcher.Dispose(); configWatcher = null; }
+            configWatcherWindow = window;
+            if (window == IntPtr.Zero) return;
+            string exe = SpanEngine.ImagePath(SpanEngine.ProcessIdOf(window));
+            string wtf = exe == null ? null : Path.Combine(Path.GetDirectoryName(exe), "WTF");
+            if (wtf == null || !Directory.Exists(wtf)) return;
+            try
+            {
+                configWatcher = new FileSystemWatcher(wtf, "Config.wtf") { NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size };
+                configWatcher.Changed += delegate { if (IsHandleCreated) BeginInvoke(new Action(OnConfigSaved)); };
+                configWatcher.EnableRaisingEvents = true;
+            }
+            catch (Exception e)
+            {
+                Log.Write("Could not watch the game's settings file: " + e.Message);
+            }
+        }
+
+        async void OnConfigSaved()
+        {
+            DateTime now = DateTime.UtcNow;
+            bool any = false;
+            foreach (IntPtr h in GameWindows())
+            {
+                Placement p;
+                bool atCharacterSelect = applied.TryGetValue(h, out p) && !p.World;
+                if (!atCharacterSelect) continue;
+                int count = SpanEngine.CountConnections(SpanEngine.ProcessIdOf(h), settings.WorldPort);
+                if (enterSignal.ConfigSaved(h, true, count, now)) any = true;
+            }
+            if (!any) return;
+            Log.Write("Enter World clicked (the game saved its settings at character select): stretching during the loading screen.");
+            await Tick();
         }
 
         // Where each open game window belongs right now.
@@ -337,7 +384,9 @@ namespace VPXCompanion
             {
                 worldStates.Remove(closed);
                 applied.Remove(closed);
+                enterSignal.Clear(closed);
             }
+            WatchConfig(open);
 
             if (pinner.Prune(NativeMethods.IsWindow)) RefreshPinList();
             else if (Visible) RefreshPinList();   // titles change (browser tabs)
@@ -664,6 +713,7 @@ namespace VPXCompanion
                 SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
                 pinner.UnpinAll();
                 if (foregroundHook != IntPtr.Zero) NativeMethods.UnhookWinEvent(foregroundHook);
+                if (configWatcher != null) configWatcher.Dispose();
                 if (hotkeyOk && IsHandleCreated) NativeMethods.UnregisterHotKey(Handle, PinHotkeyId);
                 timer.Dispose();
                 tray.Dispose();

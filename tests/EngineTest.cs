@@ -35,6 +35,7 @@ namespace VPXCompanion.Tests
             Console.WriteLine("In the world or at character select");
             WorldRules();
             Connections();
+            EnterSignalRules();
             Console.WriteLine("Settings");
             SettingsRoundTrip();
             Console.WriteLine("Keeping windows above the game");
@@ -191,6 +192,22 @@ namespace VPXCompanion.Tests
 
             File.WriteAllText(path, "{ not json");
             Check("broken file falls back to defaults", Settings.Load(path).AutoStretch);
+        }
+
+        static void EnterSignalRules()
+        {
+            var sig = new EnterSignal();
+            IntPtr w = new IntPtr(7);
+            DateTime t = new DateTime(2026, 12, 10, 15, 8, 34);
+            Check("settings save in the world: ignored", !sig.ConfigSaved(w, false, 2, t) && !sig.Entering(w, t));
+            Check("settings save on logout (still stretched, 1 connection): ignored", !sig.ConfigSaved(w, false, 1, t));
+            Check("settings save at the login screen (no connection): ignored", !sig.ConfigSaved(w, true, 0, t));
+            Check("settings save at character select: entering the world", sig.ConfigSaved(w, true, 1, t) && sig.Entering(w, t.AddSeconds(1)));
+            Check("still entering 19 s later", sig.Entering(w, t.AddSeconds(19)));
+            Check("no world connection after 20 s: back to character select", !sig.Entering(w, t.AddSeconds(20)) && !sig.Entering(w, t.AddSeconds(1)));
+            sig.ConfigSaved(w, true, 1, t);
+            sig.Clear(w);
+            Check("world connection arrived: signal cleared", !sig.Entering(w, t.AddSeconds(1)));
         }
 
         static void PinRules()
