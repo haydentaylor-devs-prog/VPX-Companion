@@ -12,16 +12,19 @@ namespace VPXCompanion
         public TimeSpan EnterDelay = TimeSpan.Zero;
         public TimeSpan LeaveDelay = TimeSpan.FromSeconds(3);
 
-        bool inWorld;
+        bool inWorld, seen;
         DateTime? outSince, connectedSince;
 
         public bool InWorld { get { return inWorld; } }
 
         public bool Update(bool connectedToWorld, DateTime now)
         {
+            bool first = !seen;
+            seen = true;
             if (connectedToWorld)
             {
                 outSince = null;
+                if (first) inWorld = true;   // already connected when first seen (VPX Companion started mid-game)
                 if (!connectedSince.HasValue) connectedSince = now;
                 if (now - connectedSince.Value >= EnterDelay) inWorld = true;
             }

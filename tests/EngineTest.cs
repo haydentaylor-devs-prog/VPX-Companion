@@ -137,7 +137,10 @@ namespace VPXCompanion.Tests
             s.Update(false, t0.AddSeconds(40));
             Check("3 s without it = back at character select", !s.Update(false, t0.AddSeconds(43)));
 
+            var mid = new WorldState { EnterDelay = TimeSpan.FromSeconds(8) };
+            Check("already in the world when first seen: trusted at once", mid.Update(true, t0) && mid.Update(true, t0.AddSeconds(1)));
             var d = new WorldState { EnterDelay = TimeSpan.FromSeconds(8) };
+            d.Update(false, t0.AddSeconds(-1));   // first seen at the login screen
             Check("with a delay: the second connection isn't trusted at once", !d.Update(true, t0) && !d.Update(true, t0.AddSeconds(6)));
             Check("the login's brief second connection (6 s) never counts", !d.Update(false, t0.AddSeconds(6.5)) && !d.Update(true, t0.AddSeconds(10)));
             Check("8 s of it = in the world", !d.Update(true, t0.AddSeconds(17)) && d.Update(true, t0.AddSeconds(18)));
